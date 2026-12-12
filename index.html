@@ -379,7 +379,7 @@ tr.dayrow td { background: var(--brand-soft); font-weight: 700; padding: 10px 24
     </nav>
     <div class="side-foot"><div class="muted">Current month</div><b id="sideMonth"></b>
       <div class="muted sep">Signed in</div><b id="whoAmI"></b> <span class="muted" id="whoRole"></span>
-      <div class="muted sep">Version</div><b style="font-size:13px">1 Dec 2026 · B</b>
+      <div class="muted sep">Version</div><b style="font-size:13px">12 Dec 2026 · C</b>
       <div class="muted sep">Database</div><b id="syncText">Connecting…</b>
       <button type="button" class="btn small" id="btnSignOut">Sign out</button></div>
   </aside>
@@ -2009,11 +2009,30 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var rows = src.filter(function (x) { return !day || ymd(new Date(x.at)) === day; });
     var tO = 0, tA = 0, people = {};
     rows.forEach(function (x) { tO += Number(x.orders) || 0; tA += Number(x.amount) || 0; people[String(x.emp_id).toLowerCase() + "|" + nk(x.emp_name)] = 1; });
-    $("ordStats").innerHTML = '<div class="hstat"><div class="l">Orders</div><div class="v">' + fmt(tO) + '</div></div><div class="hstat"><div class="l">Discount used</div><div class="v">' + fmt(round2(tA)) + '</div></div><div class="hstat"><div class="l">Employees</div><div class="v">' + fmt(Object.keys(people).length) + '</div></div>';
+    // orders on an employee's record that have no dated entry (Excel upload, Edit, or entries made before dates were recorded)
+    var srcById = {}; src.forEach(function (x) { srcById[x.id] = x; });
+    var undated = [], uO = 0, uA = 0;
+    state.employees.forEach(function (e) {
+      var dO = 0, dA = 0;
+      liveHistory(e).forEach(function (h) { var x = h.l && srcById[h.l]; if (x) { dO += Number(x.orders) || 0; dA += Number(x.amount) || 0; } });
+      var o = round2(e.orders - dO), a = round2(e.used - dA);
+      if (o > 0 || a > 0.01) { var oo = Math.max(0, o), aa = Math.max(0, a); undated.push({ e: e, o: oo, a: aa }); uO += oo; uA += aa; }
+    });
+    undated.sort(function (x, y) { return y.o - x.o || y.a - x.a; });
+    var stat = function (l, v, soft) { return '<div class="hstat"' + (soft ? ' style="background:var(--brand-soft)"' : "") + '><div class="l">' + l + '</div><div class="v">' + v + "</div></div>"; };
+    $("ordStats").innerHTML = (day ? stat("Orders", fmt(tO)) + stat("Discount used", fmt(round2(tA))) + stat("Employees", fmt(Object.keys(people).length))
+      : stat("Orders with a date", fmt(tO)) + stat("Orders without a date", fmt(uO)) + stat("Total orders", fmt(tO + uO), true) + stat("Discount used", fmt(round2(tA + uA))) + stat("Employees", fmt(Object.keys(people).length + undated.filter(function (u) { return !people[String(u.e.id).toLowerCase() + "|" + nk(u.e.name)]; }).length)));
+    var all = 0;
     var all = 0; src.forEach(function (x) { all += Number(x.orders) || 0; });
     var dash = 0; state.employees.forEach(function (e) { dash += e.orders; });
-    $("ordNote").textContent = dash > all ? "The dashboard total (" + fmt(dash) + " orders) also includes orders loaded from an Excel file or edited by hand. Those have no date, so only orders entered with “Add usage” are listed here (" + fmt(all) + ")." : "";
-    if (!rows.length) { box.innerHTML = '<div class="empty"><b>No orders ' + (day ? "on this date" : "yet this month") + '</b>Orders appear here each time someone uses “Add usage”.</div>'; return; }
+    $("ordNote").textContent = day ? "" : (uO > 0 ? "“Without a date” means orders that were loaded from an Excel file or changed with Edit. They count in the dashboard total but have no date, so they cannot be shown by day. They are listed at the bottom." : "");
+    var undHtml = "";
+    if (!day && undated.length) {
+      undHtml = '<details style="margin-top:18px"><summary style="cursor:pointer;font-weight:700">Orders without a date: ' + fmt(uO) + " orders · " + fmt(round2(uA)) + " discount · " + undated.length + ' employees (click to open)</summary><div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>ID</th><th>Employee</th><th class="n">Orders</th><th class="n">Discount</th></tr></thead><tbody>' +
+        undated.slice(0, 300).map(function (u) { return "<tr><td>" + esc(u.e.id) + '</td><td class="name"><b>' + esc(u.e.name) + '</b></td><td class="n">' + fmt(u.o) + '</td><td class="n"><b>' + fmt(u.a) + "</b></td></tr>"; }).join("") +
+        "</tbody></table></div>" + (undated.length > 300 ? '<p class="imp-note">Showing the first 300 of ' + undated.length + " employees.</p>" : "") + "</details>";
+    }
+    if (!rows.length) { box.innerHTML = '<div class="empty"><b>No dated orders ' + (day ? "on this date" : "yet this month") + '</b>Dated orders appear here each time someone uses “Add usage”.</div>' + undHtml; return; }
     var html = '<div class="tablewrap"><table><thead><tr><th>Time</th><th>Employee</th><th class="n">Orders</th><th class="n">Discount</th><th>Entered by</th></tr></thead><tbody>', last = "";
     rows.forEach(function (x) {
       var d = new Date(x.at), k = ymd(d);
@@ -2024,7 +2043,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       var cur = find(x.emp_id), nm = cur && sameName(cur.name, x.emp_name) ? cur.name : x.emp_name;
       html += "<tr><td>" + esc(timeLabel(d)) + '</td><td class="name"><div class="who2">' + avatar(nm || x.emp_id) + '<div><b>' + esc(nm || x.emp_id) + '</b><div class="muted">ID ' + esc(x.emp_id) + '</div></div></div></td><td class="n">' + fmt(Number(x.orders) || 0) + '</td><td class="n"><b>' + fmt(Number(x.amount) || 0) + "</b></td><td>" + esc(x.by_user || "—") + "</td></tr>";
     });
-    box.innerHTML = html + "</tbody></table></div>";
+    box.innerHTML = html + "</tbody></table></div>" + undHtml;
   }
   function showOrders(on) {
     $("ordersBox").hidden = !on; $("statOrders").setAttribute("aria-expanded", String(on));
